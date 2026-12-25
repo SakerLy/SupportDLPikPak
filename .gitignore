@@ -11,3 +11,5 @@ config.json.bak
 *.json.tmp
 .pytest_cache/
 .ruff_cache/
+build/
+dist/

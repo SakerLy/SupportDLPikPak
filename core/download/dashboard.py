@@ -10,7 +10,7 @@ DONE_STATUS = "Done"
 SKIP_STATUS = "Skipped"
 GOOD_STATUSES = {DONE_STATUS, SKIP_STATUS}
 # Trạng thái kết thúc lỗi (so bằng startswith vì có dạng "Err 403")
-FAIL_STATUSES = ("Failed", "Restore Fail", "No Link", "No URL", "Auth Fail",
+FAIL_STATUSES = ("Failed", "Restore Fail", "Cloud Full", "No Link", "No URL", "Auth Fail",
                  "Err ", "Error", "Disk Full", "Disk Error")
 
 
@@ -31,7 +31,7 @@ class DashboardMixin:
         total_speed = sum(
             p.get("speed", 0)
             for p in display_list
-            if "DL" in p["status"] or "Resuming" in p["status"]
+            if "DL" in p["status"]
         )
         total_downloaded = sum(p.get("done_bytes", 0) for p in all_threads)
         remaining = max(0, self.total_batch_size - total_downloaded)
@@ -42,7 +42,7 @@ class DashboardMixin:
         cancel_hint = (
             f"[bold red] {Language.get('dl_cancelling')}[/]"
             if self.cancel_event.is_set()
-            else f"  [dim]{Language.get('dl_cancel_hint')}[/]"
+            else f"  [white]{Language.get('dl_cancel_hint')}[/]"
         )
 
         stats_grid = Table.grid(expand=True)
@@ -57,7 +57,7 @@ class DashboardMixin:
         )
         panel_stats = Panel(
             Group(stats_grid, cancel_hint),
-            style="blue",
+            border_style="blue",
             title=f"[bold]{Language.get('global_stats')}[/]",
         )
 

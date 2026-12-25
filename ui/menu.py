@@ -64,6 +64,7 @@ class Menu(SettingsMixin, AccountsMixin, DownloadMixin, MenuBase):
             table.add_row("[4]", Language.get("menu_4"))
             table.add_row("[5]", Language.get("menu_5"))
             table.add_row("[6]", Language.get("menu_6"))
+            table.add_row("[7]", Language.get("menu_7"))
             table.add_row("", "")
             table.add_row("[0]", Language.get("menu_0"))
             console.print(table)
@@ -78,7 +79,7 @@ class Menu(SettingsMixin, AccountsMixin, DownloadMixin, MenuBase):
             console.print()
             c = Prompt.ask(
                 f"[bold green]👉 {Language.get('prompt_choice')}[/]",
-                choices=["1", "2", "3", "4", "5", "6", "0"],
+                choices=["1", "2", "3", "4", "5", "6", "7", "0"],
             )
             if c == "1":
                 self.login_with_password()
@@ -92,6 +93,8 @@ class Menu(SettingsMixin, AccountsMixin, DownloadMixin, MenuBase):
                 self.view_config()
             elif c == "6":
                 self.extra_accounts_menu()
+            elif c == "7":
+                self.my_cloud_menu()
             elif c == "0":
                 sys.exit()
 

@@ -1,3 +1,5 @@
+import hashlib
+import os
 import re
 from pathlib import Path
 
@@ -25,6 +27,29 @@ def safe_name(name: str) -> str:
         else:
             name = name[:-1]
     return name
+
+
+def long_path(path: Path) -> Path:
+    """Windows giới hạn đường dẫn 260 ký tự, trừ khi có tiền tố \\\\?\\"""
+    full = os.path.abspath(path)
+    if os.name != "nt" or full.startswith("\\\\?\\"):
+        return Path(full)
+    if full.startswith("\\\\"):  # ổ mạng \\server\share
+        return Path("\\\\?\\UNC" + full[1:])
+    return Path("\\\\?\\" + full)
+
+
+def gcid(path: Path) -> str:
+    """Mã `hash` của PikPak: SHA-1 của chuỗi các SHA-1 từng khối (theo rclone)."""
+    size = os.path.getsize(path)
+    block = 256 * 1024
+    while size / block > 512 and block < 2 * 1024 * 1024:
+        block *= 2
+    total = hashlib.sha1()
+    with open(path, "rb") as f:
+        while data := f.read(block):
+            total.update(hashlib.sha1(data).digest())
+    return total.hexdigest().upper()
 
 
 def safe_rel_dir(path: str) -> Path:

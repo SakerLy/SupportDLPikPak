@@ -47,7 +47,19 @@ class HttpClient:
         cls._proxy_sig = None
 
     @staticmethod
-    async def request(
+    async def request(method, url, retries: int = 1, **kwargs):
+        """Trả về (status, json, text); status 0 là lỗi mạng. Chỉ đặt retries > 1 cho
+        request gọi lặp lại được mà không tạo thêm dữ liệu."""
+        for attempt in range(retries):
+            if attempt:
+                await asyncio.sleep(attempt)
+            result = await HttpClient._request_once(method, url, **kwargs)
+            if result[0] not in (0, 429, 500, 502, 503, 504):
+                break
+        return result
+
+    @staticmethod
+    async def _request_once(
         method,
         url,
         headers=None,

@@ -2,12 +2,14 @@ import asyncio
 import errno
 import json
 import mmap
+import os
 import random
+import shutil
 import socket
+import ssl
 import time
 from pathlib import Path
 
-import aiofiles
 import aiohttp
 from aiohttp import ClientTimeout
 
@@ -51,9 +53,6 @@ def _make_connector() -> aiohttp.TCPConnector:
         resolver=resolver,
         limit=0,
         limit_per_host=0,
-        # shortcut: no cert check on the file CDN; this session carries no login or token
-        # headers, only signed file URLs. Remove if the CDN certs prove reliable.
-        ssl=False,
         keepalive_timeout=60,
         ttl_dns_cache=300,
         family=socket.AF_INET,
@@ -166,6 +165,9 @@ class SegmentedDownloadMixin:
                     # Server bỏ qua Range và trả cả file: chỉ dùng được khi đoạn bắt đầu từ 0
                     if r.status != 206 and seg_start != 0:
                         raise RangeNotSupported(f"HTTP {r.status} cho Range {seg_start}-{seg_end}")
+                    got = r.headers.get("Content-Range", "")
+                    if r.status == 206 and got and not got.startswith(f"bytes {seg_start}-"):
+                        raise ValueError(f"server trả sai đoạn: {got}")
 
                     offset = seg_start
                     end = seg_end + 1
@@ -205,6 +207,12 @@ class SegmentedDownloadMixin:
 
             except (DiskFullError, RangeNotSupported):
                 raise
+            except (ssl.SSLCertVerificationError, aiohttp.ClientConnectorCertificateError) as e:
+                # Thử lại cùng máy chủ là vô ích: đổi sang link khác, không có thì xin link mới
+                logger.error(f"Chứng chỉ HTTPS của máy chủ tải không hợp lệ: {e}")
+                if len(url_holders) < 2:
+                    return False
+                continue
             except Exception as e:
                 logger.debug(
                     f"Fetch lỗi (lần {attempt + 1}/{_503_MAX_RETRY}): {type(e).__name__}: {e}"
@@ -227,6 +235,7 @@ class SegmentedDownloadMixin:
         thread_id: int,
         num_conn: int,
         get_fresh_urls_coro,
+        source_key: str = "",
     ) -> bool:
         if isinstance(urls, str):
             urls = [urls]
@@ -236,37 +245,47 @@ class SegmentedDownloadMixin:
 
         ckpt_file = file_path.with_name(file_path.name + ".ckpt")
         completed_ranges = []
+        same_source = False
 
         if ckpt_file.exists():
             try:
                 with open(ckpt_file, "r", encoding="utf-8") as f:
                     ckpt_data = json.load(f)
-                    if ckpt_data.get("total") == file_size:
-                        if "completed_ranges" in ckpt_data:
-                            completed_ranges = ckpt_data["completed_ranges"]
-                        elif "completed" in ckpt_data and "segment_size" in ckpt_data:
-                            old_seg_sz = ckpt_data["segment_size"]
-                            for si in ckpt_data["completed"]:
-                                completed_ranges.append(
-                                    [
-                                        si * old_seg_sz,
-                                        min((si + 1) * old_seg_sz - 1, file_size - 1),
-                                    ]
-                                )
-                    else:
-                        ckpt_file.unlink()
+                    # File khác nhưng trùng đường dẫn và dung lượng: không ghép nối dữ liệu
+                    same_source = (
+                        ckpt_data.get("total") == file_size
+                        and ckpt_data.get("key") == source_key
+                    )
+                    if same_source:
+                        completed_ranges = ckpt_data["completed_ranges"]
             except Exception:
                 pass
 
-        if not file_path.exists() or file_path.stat().st_size != file_size:
+        if (
+            not same_source
+            or not file_path.exists()
+            or file_path.stat().st_size != file_size
+        ):
             completed_ranges = []
             try:
                 # Checkpoint rỗng phải có TRƯỚC file đã cấp phát đủ dung lượng, nếu không
                 # lần chạy sau sẽ tưởng file tạm toàn byte 0 là đã tải xong
                 with open(ckpt_file, "w", encoding="utf-8") as f:
-                    json.dump({"total": file_size, "completed_ranges": []}, f)
+                    json.dump(
+                        {"total": file_size, "key": source_key, "completed_ranges": []}, f
+                    )
                 with open(file_path, "wb") as f:
                     f.truncate(file_size)
+                    if file_size and hasattr(os, "posix_fallocate"):
+                        # Linux/Termux: truncate tạo file thưa, hết đĩa lúc ghi mmap sẽ
+                        # SIGBUS chết cả tool. Giữ chỗ thật trước để báo lỗi đàng hoàng
+                        try:
+                            os.posix_fallocate(f.fileno(), 0, file_size)
+                        except OSError as e:
+                            # Có hệ thống file không hỗ trợ giữ chỗ: ít nhất phải còn đủ chỗ
+                            free = shutil.disk_usage(file_path.parent).free
+                            if e.errno == errno.ENOSPC or free < file_size:
+                                raise OSError(errno.ENOSPC, "No space left on device")
             except OSError as e:
                 if e.errno == errno.ENOSPC:
                     console.print(f"\n[bold red]{Language.get('err_disk_full')}[/]")
@@ -288,6 +307,7 @@ class SegmentedDownloadMixin:
             "fail_streak": 0,
             "aborted": False,
             "disk_full": False,
+            "no_range": False,
         }
         shared_lock = asyncio.Lock()
 
@@ -304,10 +324,14 @@ class SegmentedDownloadMixin:
                 try:
                     ckpt_data = {
                         "total": file_size,
+                        "key": source_key,
                         "completed_ranges": self._merge_ranges(ranges),
                     }
-                    async with aiofiles.open(ckpt_file, "w", encoding="utf-8") as f:
-                        await f.write(json.dumps(ckpt_data))
+                    # Ghi ra file phụ rồi thay thế: mất điện giữa chừng không mất checkpoint cũ.
+                    # Không await ở đây: tác vụ bị hủy giữa chừng sẽ để sót file phụ
+                    new_file = ckpt_file.with_name(ckpt_file.name + ".new")
+                    new_file.write_text(json.dumps(ckpt_data), encoding="utf-8")
+                    os.replace(new_file, ckpt_file)
                 except Exception:
                     pass
 
@@ -326,8 +350,10 @@ class SegmentedDownloadMixin:
                         try:
                             await asyncio.get_running_loop().run_in_executor(None, mm.flush)
                         except Exception:
-                            return
+                            logger.exception("Không ghi được dữ liệu xuống đĩa")
+                            return False
                         await save_checkpoint(done_now)
+                        return True
 
                     async def auto_flush():
                         while not self.cancel_event.is_set():
@@ -487,7 +513,7 @@ class SegmentedDownloadMixin:
                             except RangeNotSupported as e:
                                 if not shared["aborted"]:
                                     logger.warning(f"Server không hỗ trợ tải theo đoạn ({e})")
-                                shared["aborted"] = True
+                                shared["aborted"] = shared["no_range"] = True
                                 await _requeue()
                                 break
                             except Exception as e:
@@ -546,22 +572,40 @@ class SegmentedDownloadMixin:
                     flusher = asyncio.create_task(auto_flush())
                     ui_monitor = asyncio.create_task(speed_monitor())
                     session = self._dl_session()
+                    workers = [asyncio.create_task(worker(i)) for i in range(num_conn)]
+
+                    async def cancel_watch():
+                        # Bấm Q phải dừng ngay, kể cả worker đang chờ mạng hay đang ngủ 30s
+                        while not self.cancel_event.is_set():
+                            await asyncio.sleep(0.3)
+                        for w in workers:
+                            w.cancel()
+
+                    watcher = asyncio.create_task(cancel_watch())
                     try:
-                        await asyncio.gather(
-                            *[asyncio.create_task(worker(i)) for i in range(num_conn)]
-                        )
+                        for r in await asyncio.gather(*workers, return_exceptions=True):
+                            if isinstance(r, Exception):
+                                raise r
                     finally:
+                        watcher.cancel()
                         flusher.cancel()
                         ui_monitor.cancel()
-                        await flush_and_checkpoint()
+                        flushed = await flush_and_checkpoint()
 
                     if shared["disk_full"]:
                         raise DiskFullError("No space left on device")
+                    if not flushed:
+                        return False
+                    if shared["no_range"]:
+                        raise RangeNotSupported()
                     if self.cancel_event.is_set() or shared["aborted"]:
                         return False
-        except DiskFullError:
+        except (DiskFullError, RangeNotSupported):
             raise
         except OSError as e:
+            if e.errno == errno.ENOMEM:
+                # iSH/máy 32-bit không ánh xạ nổi file lớn: để nơi gọi tải 1 luồng
+                raise RangeNotSupported("mmap ENOMEM")
             if e.errno == errno.ENOSPC:
                 console.print(f"\n[bold red]{Language.get('err_disk_full')}[/]")
                 self.cancel_event.set()

@@ -10,6 +10,9 @@ from core.logger import logger
 # tới file riêng của người dùng nằm trong thư mục gốc PikPak.
 LEDGER_FILE = BASE_DIR / "cloud_temp.json"
 
+# Mục "task:<task_id>:<file gốc>" là file đang được PikPak lưu, chưa biết ID mới
+PENDING = "task:"
+
 _lock = threading.Lock()
 
 

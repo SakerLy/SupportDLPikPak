@@ -19,6 +19,32 @@ class CloudRestoreMixin:
             k in e for k in ("enough", "full", "insufficient")
         )
 
+    async def _unless_cancelled(self, coro):
+        """Chờ một việc bỏ ngang được (chỉ đọc); nhấn Q thì dừng ngay và trả None."""
+        task = asyncio.ensure_future(coro)
+        while not self.cancel_event.is_set():
+            done, _ = await asyncio.wait({task}, timeout=0.3)
+            if done:
+                return task.result()
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        return None
+
+    async def _restore(self, api, share_id, src_file_id, pass_token):
+        pending, error = await api.start_restore(share_id, src_file_id, pass_token)
+        if not pending:
+            return None, error
+
+        async def _finish():
+            fid, error = await api.finish_restore(pending)
+            if fid:
+                # Đánh dấu ngay trong task này: Cloud GC có thể chạy xen vào trước khi
+                # nơi gọi nhận được kết quả
+                self.active_cloud_ids.add(fid)
+            return fid, error
+
+        return await self._unless_cancelled(_finish()) or (None, "cancelled")
+
     async def _run_cloud_gc(self, apis) -> bool:
         # Chỉ chạy 1 lần cho mỗi batch tải, bỏ qua các file đang được task khác sử dụng
         async with self._gc_lock:
@@ -60,18 +86,22 @@ class CloudRestoreMixin:
 
                 # Xóa bản kẹt do tool tạo từ lần chạy trước (nếu có) để giải phóng chỗ.
                 # File trùng tên mà KHÔNG do tool tạo là file của người dùng: giữ nguyên.
-                preexisting = None
-                stale = await a.wait_for_file(name, max_retries=1, expected_size=size)
-                if stale and stale not in self.active_cloud_ids:
-                    if a.is_temp_file(stale):
-                        try:
-                            await asyncio.wait_for(a.delete_file(stale), timeout=10)
-                        except Exception:
-                            pass
-                    else:
-                        preexisting = stale
+                stale = await self._unless_cancelled(
+                    a.wait_for_file(name, max_retries=1, expected_size=size)
+                )
+                if (
+                    stale
+                    and stale not in self.active_cloud_ids
+                    and a.is_temp_file(stale)
+                ):
+                    try:
+                        await asyncio.wait_for(a.delete_file(stale), timeout=10)
+                    except Exception:
+                        pass
 
-                fid, error = await a.restore_and_poll(share_id, src_file_id, pass_token)
+                if self.cancel_event.is_set():
+                    return None, None, False
+                fid, error = await self._restore(a, share_id, src_file_id, pass_token)
 
                 if fid:
                     logger.info(
@@ -87,15 +117,16 @@ class CloudRestoreMixin:
                     )
                     continue
 
-                fid = await a.wait_for_file(name, max_retries=8, expected_size=size)
+                fid = await self._unless_cancelled(
+                    a.wait_for_file(name, max_retries=8, expected_size=size)
+                )
                 if fid:
-                    owned = fid != preexisting
-                    if owned:
-                        a.track_temp_file(fid)
+                    # Chỉ khớp tên và dung lượng thì chưa chắc là file của tool: tải được
+                    # nhưng không ghi sổ, không xóa, kẻo xóa nhầm file riêng của người dùng
                     logger.info(
-                        f"Restore báo lỗi nhưng tìm thấy file trên Account {label} (file của tool: {owned})."
+                        f"Restore báo lỗi nhưng tìm thấy file trên Account {label}. Sẽ không tự xóa file này."
                     )
-                    return fid, a, owned
+                    return fid, a, False
                 logger.warning(
                     f"Account {label} lưu thất bại: {error}. Đang thử account khác..."
                 )
@@ -120,7 +151,7 @@ class CloudRestoreMixin:
             try:
                 if not await a.ensure_token():
                     return None
-                fid, error = await a.restore_and_poll(share_id, src_file_id, pass_token)
+                fid, error = await self._restore(a, share_id, src_file_id, pass_token)
                 if fid:
                     return (a, fid)
                 if self._is_storage_full(error):

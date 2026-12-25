@@ -5,7 +5,7 @@ from rich.prompt import Prompt, Confirm
 from rich.align import Align
 from config.settings import console, Language, APP_VERSION
 from core.net.http_client import HttpClient
-from core.pikpak.api import PikPakLogin
+from core.pikpak.api import PikPakAPI, PikPakLogin
 from core.logger import logger
 
 ASCII_LOGO = """
@@ -26,6 +26,7 @@ def _run(coro):
         try:
             return await coro
         finally:
+            await PikPakAPI.finish_refreshes()
             await HttpClient.close()
 
     return asyncio.run(_wrapped())
@@ -48,7 +49,8 @@ def _read_key_nonblocking():
             fd = sys.stdin.fileno()
             old = termios.tcgetattr(fd)
             try:
-                tty.setcbreak(fd)
+                # Mặc định (TCSAFLUSH) sẽ vứt phím vừa bấm
+                tty.setcbreak(fd, termios.TCSANOW)
                 r, _, _ = select.select([sys.stdin], [], [], 0)
                 if r:
                     return sys.stdin.read(1).lower()

@@ -1,5 +1,45 @@
 # Changelog
 
+## Chưa phát hành
+
+### Tính năng mới
+
+- **Tải magnet và URL**: dán vào menu `2`, PikPak tải về cloud của bạn rồi tool tải về máy.
+- **Cloud của tôi** (menu `7`): duyệt cloud PikPak của tài khoản chính, tải từng file hoặc cả thư mục, hoặc chuyển vào thùng rác (có hỏi lại).
+- **Video không đủ chỗ trên cloud**: tool hỏi có muốn tải bản PikPak đã chuyển mã (thường là 720P) thay thế không. Bản này không cần lưu lên cloud.
+- **Xem gói VIP, dung lượng cloud và lưu lượng tải** của từng tài khoản: menu `6` > `3`.
+- **Kiểm tra toàn vẹn bằng mã GCID** của PikPak sau khi tải; không khớp thì cảnh báo và liệt kê file.
+- Link dạng `?pwd=...` tự dùng mật khẩu trong link. Báo rõ khi link cần mật khẩu hoặc sai mật khẩu.
+
+### Sửa lỗi
+
+- **Có thể xóa nhầm file riêng trên cloud** khi mạng lỗi đúng lúc lưu file và bạn có sẵn file trùng tên, trùng dung lượng. Giờ tool chỉ xóa file mà PikPak xác nhận do tool tạo.
+- **Mất mạng lâu làm mất toàn bộ phần đã tải.** Giờ phần đã tải được giữ lại để tải tiếp.
+- **File tạm bị bỏ quên trên cloud**: xóa thất bại hoặc token hết hạn sau khi tải lâu giờ được thử lại.
+- Token hết hạn giữa chừng được làm mới tự động thay vì báo lỗi.
+- Hai file khác nhau trùng đường dẫn và dung lượng không còn bị ghép dữ liệu khi tải tiếp.
+- Phát hiện server trả sai đoạn dữ liệu, trả trang lỗi thay cho file, hoặc trả video đã chuyển mã thay cho bản gốc.
+- **Nhấn `Q` giữ lại phần đã tải** để lần sau tải tiếp, và dừng nhanh cả khi mạng treo hay khi PikPak đang lưu file lên cloud. File đang lưu dở được ghi sổ để lần mở tool sau tự dọn. Trên Termux/iSH phím `Q` không còn bị bỏ sót.
+- Windows: tải được file có đường dẫn dài hơn 260 ký tự; file đích đang mở không làm mất bản vừa tải.
+- Cập nhật tool lỗi giữa chừng tự khôi phục bản cũ, không để lẫn hai phiên bản.
+- Dọn cloud không còn xóa nhầm file vừa lưu xong và đang chờ tải.
+- File đích đang mở trong app khác thì giữ lại bản vừa tải thay vì xóa.
+- Tài khoản Premium tự chuyển sang tải một kết nối khi máy không đủ bộ nhớ (iSH) hoặc máy chủ không hỗ trợ tải theo đoạn.
+- PikPak đòi captcha khi gọi API thì tool tự xin token mới rồi gọi lại.
+- Cập nhật thông tin app Android dùng để đăng nhập lên 1.53.2 (phiên bản, salt, SDK, User-Agent).
+- Linux/Termux: đầy bộ nhớ khi tải báo lỗi thay vì làm tool bị tắt đột ngột.
+- Không còn lỗi khi tên file có ký tự như `²`, khi nhập khoảng ID quá lớn, hoặc khi ghi chú bản cập nhật có ký tự đặc biệt.
+
+### Bảo mật
+
+- Bật kiểm tra chứng chỉ HTTPS cả khi tải file, không chỉ khi đăng nhập và gọi API.
+
+### Tài liệu
+
+- README chính chuyển sang tiếng Anh, bản tiếng Việt ở `README.vi.md`.
+
+---
+
 ## v0.1.1 — 2026-11-07
 
 ### Bảo mật

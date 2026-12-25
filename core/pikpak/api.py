@@ -14,25 +14,19 @@ class PikPakLogin:
     USER_API = "https://user.mypikpak.com"
     CLIENT_ID = "YNxT9w7GMdWvEOKa"
     CLIENT_SECRET = "dbw2OtmVEeuUvIptb1Coyg"
-    CLIENT_VERSION = "1.47.1"
+    # CLIENT_VERSION và SALTS là một cặp: đổi riêng một cái thì PikPak báo "invalid captcha_sign"
+    CLIENT_VERSION = "1.53.2"
     PACKAGE_NAME = "com.pikcloud.pikpak"
-    SDK_VERSION = "8.1.4"
+    SDK_VERSION = "2.0.6.206003"
     SALTS = [
-        "Gez0T9ijiI9WCeTsKSg3SMlx",
-        "zQdbalsolyb1R/",
-        "ftOjr52zt51JD68C3s",
-        "yeOBMH0JkbQdEFNNwQ0RI9T3wU/v",
-        "BRJrQZiTQ65WtMvwO",
-        "je8fqxKPdQVJiy1DM6Bc9Nb1",
-        "niV",
-        "9hFCW2R1",
-        "sHKHpe2i96",
-        "p7c5E6AcXQ/IJUuAEC9W6",
-        "",
-        "aRv9hjc9P+Pbn+u3krN6",
-        "BzStcgE8qVdqjEH16l4",
-        "SqgeZvL5j9zoHP95xWHt",
-        "zVof5yaJkPe3VFpadPof",
+        "SOP04dGzk0TNO7t7t9ekDbAmx+eq0OI1ovEx",
+        "nVBjhYiND4hZ2NCGyV5beamIr7k6ifAsAbl",
+        "Ddjpt5B/Cit6EDq2a6cXgxY9lkEIOw4yC1GDF28KrA",
+        "VVCogcmSNIVvgV6U+AochorydiSymi68YVNGiz",
+        "u5ujk5sM62gpJOsB/1Gu/zsfgfZO",
+        "dXYIiBOAHZgzSruaQ2Nhrqc2im",
+        "z5jUTBSIpBN9g4qSJGlidNAutX6",
+        "KJE2oveZ34du/g1tiimm",
     ]
 
     def __init__(self, username, password, device_id):
@@ -52,27 +46,33 @@ class PikPakLogin:
             base = hashlib.md5((base + s).encode()).hexdigest()
         return "1." + base
 
-    def _build_user_agent(self):
+    def _build_user_agent(self, user_id=""):
+        sign = hashlib.sha1(f"{self.device_id}{self.PACKAGE_NAME}1appkey".encode())
+        sign = hashlib.md5(sign.hexdigest().encode()).hexdigest()
         return (
             f"ANDROID-{self.PACKAGE_NAME}/{self.CLIENT_VERSION} protocolVersion/200 accesstype/ "
-            f"clientid/{self.CLIENT_ID} clientversion/{self.CLIENT_VERSION} networktype/WIFI "
-            f"deviceid/{self.device_id} devicename/Redmi devicemodel/M2004J7AC "
-            f"osversion/13 sdkversion/{self.SDK_VERSION} "
+            f"clientid/{self.CLIENT_ID} clientversion/{self.CLIENT_VERSION} action_type/ networktype/WIFI "
+            f"sessionid/ deviceid/{self.device_id} providername/NONE "
+            f"devicesign/div101.{self.device_id}{sign} refresh_token/ "
+            f"sdkversion/{self.SDK_VERSION} datetime/{int(time.time() * 1000)} usrno/{user_id} "
+            f"appname/android-{self.PACKAGE_NAME} session_origin/ grant_type/ appid/ clientip/ "
+            f"devicename/Xiaomi_M2004j7ac osversion/13 platformversion/10 accessmode/ devicemodel/M2004J7AC"
         )
 
-    async def _captcha_init(self):
+    async def captcha_token(self, action, **who) -> str:
+        """Xin captcha token cho một hành động; who là username (đăng nhập) hoặc user_id.
+        Trả về "" nếu PikPak không cấp hoặc bắt người dùng tự xác minh."""
         ts = str(int(time.time() * 1000))
         payload = {
             "client_id": self.CLIENT_ID,
-            "action": f"POST:{self.USER_API}/v1/auth/signin",
+            "action": action,
             "device_id": self.device_id,
             "meta": {
-                "username": self.username,
+                **who,
                 "captcha_sign": self._captcha_sign(ts),
                 "client_version": self.CLIENT_VERSION,
                 "package_name": self.PACKAGE_NAME,
                 "timestamp": ts,
-                "user_id": "",
             },
         }
         headers = {
@@ -86,10 +86,16 @@ class PikPakLogin:
             headers=headers,
             json_data=payload,
         )
-        return (data or {}).get("captcha_token", "")
+        data = data or {}
+        if data.get("url"):
+            logger.warning("PikPak yêu cầu xác minh captcha, hãy đăng nhập trên app PikPak")
+            return ""
+        return data.get("captcha_token") or ""
 
     async def login(self):
-        captcha_token = await self._captcha_init()
+        captcha_token = await self.captcha_token(
+            f"POST:{self.USER_API}/v1/auth/signin", username=self.username, user_id=""
+        )
         if not captcha_token:
             return None
         form_data = {
@@ -122,10 +128,15 @@ class PikPakLogin:
         }
 
 
+class ShareError(RuntimeError):
+    """Link chia sẻ không đọc được; nội dung là share_status hoặc lỗi PikPak trả về."""
+
+
 class PikPakAPI:
     BASE_URL = "https://api-drive.mypikpak.com"
     AUTH_URL = "https://user.mypikpak.com"
     TOKEN_TTL = 20 * 60
+    _refreshing = set()
 
     def __init__(
         self, refresh_token: str = None, device_id: str = None, on_token_update=None
@@ -136,6 +147,7 @@ class PikPakAPI:
         self.device_id = device_id
         self.on_token_update = on_token_update
         self.access_token = None
+        self.user_id = ""
         self.headers = {}
         self._token_time = 0.0
         self._root_id = None
@@ -145,6 +157,8 @@ class PikPakAPI:
         # True khi PikPak đã thu hồi refresh token: chỉ đăng nhập lại mới sửa được
         self.needs_relogin = False
         self._refresh_task = None
+        # Mã chờ của các file đang được lưu lên cloud trong phiên này (GC không đụng tới)
+        self.restoring = set()
 
     def _sync_main_credentials(self):
         Config.load_config()
@@ -179,7 +193,15 @@ class PikPakAPI:
         task = self._refresh_task
         if task is None or task.done():
             task = self._refresh_task = asyncio.ensure_future(self.refresh_token())
+            self._refreshing.add(task)
+            task.add_done_callback(self._refreshing.discard)
         return await asyncio.shield(task)
+
+    @classmethod
+    async def finish_refreshes(cls):
+        """Gọi trước khi đóng event loop: ngắt giữa lúc PikPak đổi refresh token thì token
+        mới bị mất và phải đăng nhập lại."""
+        await asyncio.gather(*cls._refreshing, return_exceptions=True)
 
     async def refresh_token(self) -> bool:
         if self._is_main:
@@ -188,14 +210,7 @@ class PikPakAPI:
             console.print(f"[bold red]{Language.get('token_missing')}[/]")
             return False
 
-        ua = (
-            f"ANDROID-{PikPakLogin.PACKAGE_NAME}/{PikPakLogin.CLIENT_VERSION} protocolVersion/200 accesstype/ "
-            f"clientid/{PikPakLogin.CLIENT_ID} clientversion/{PikPakLogin.CLIENT_VERSION} action_type/ networktype/WIFI "
-            f"sessionid/ deviceid/{self.device_id} providername/NONE refresh_token/ "
-            f"sdkversion/{PikPakLogin.SDK_VERSION} datetime/{int(time.time() * 1000)} usrno/ "
-            f"appname/{PikPakLogin.PACKAGE_NAME} session_origin/ grant_type/ appid/ clientip/ "
-            f"devicename/Xiaomi osversion/13 platformversion/10 accessmode/ devicemodel/M2004J7AC"
-        )
+        ua = PikPakLogin("", "", self.device_id)._build_user_agent(self.user_id)
         headers = {
             "User-Agent": ua,
             "X-Device-Id": self.device_id,
@@ -210,6 +225,7 @@ class PikPakAPI:
         code, data, text = await HttpClient.request(
             "POST",
             f"{self.AUTH_URL}/v1/auth/token",
+            retries=3,
             headers=headers,
             form_data=form,
             timeout=15,
@@ -240,6 +256,7 @@ class PikPakAPI:
         self.needs_relogin = False
         self.last_error = ""
         self.access_token = data["access_token"]
+        self.user_id = data.get("sub") or self.user_id
         self._token_time = time.time()
         self.headers = {
             "Authorization": f"Bearer {self.access_token}",
@@ -249,6 +266,39 @@ class PikPakAPI:
             self._persist_new_token(data["refresh_token"])
         return True
 
+    async def request(self, method, path, **kwargs):
+        """Gọi api-drive. Token hết hiệu lực giữa chừng (tải nhiều giờ, đăng nhập nơi
+        khác) hoặc bị đòi captcha thì làm mới rồi gọi lại, mỗi loại một lần."""
+        renewed = set()
+        while True:
+            used = self.headers
+            captcha = used.get("X-Captcha-Token")
+            result = await HttpClient.request(
+                method, f"{self.BASE_URL}{path}", headers=used, **kwargs
+            )
+            code, data, _ = result
+            error = data.get("error") if isinstance(data, dict) else None
+            # Request khác có thể đã làm mới xong trong lúc chờ: không làm mới thừa
+            if error == "captcha_invalid" and used and "captcha" not in renewed:
+                renewed.add("captcha")
+                if self.headers.get("X-Captcha-Token") == captcha:
+                    token = await PikPakLogin("", "", self.device_id).captcha_token(
+                        f"{method}:{path}", user_id=self.user_id
+                    )
+                    if not token:
+                        return result
+                    self.headers["X-Captcha-Token"] = token
+            elif code == 401 and used and "login" not in renewed:
+                renewed.add("login")
+                if self.headers is used:
+                    self.access_token = None
+                if not await self.ensure_token():
+                    return result
+                # Refresh thay toàn bộ header, mất cả captcha token vừa xin
+                renewed.discard("captcha")
+            else:
+                return result
+
     async def get_share_info(self, share_id, password):
         if Config.USE_CACHE:
             cached = CacheManager.get("share_info", share_id, password)
@@ -256,28 +306,36 @@ class PikPakAPI:
                 return cached["files"], cached["pass_code_token"]
         all_files = []
         next_token = None
-        data = None
+        pass_token = ""
         with console.status(f"[cyan]{Language.get('analyzing')}", spinner="dots"):
             while True:
                 params = {"share_id": share_id, "pass_code": password, "limit": "100"}
                 if next_token:
                     params["page_token"] = next_token
-                code, data, _ = await HttpClient.request(
+                code, data, _ = await self.request(
                     "GET",
-                    f"{self.BASE_URL}/drive/v1/share",
-                    headers=self.headers,
+                    "/drive/v1/share",
+                    retries=3,
                     params=params,
                 )
                 if not data or "files" not in data:
                     if next_token:
                         # Trang sau bị lỗi: không trả (và không cache) danh sách thiếu
-                        raise RuntimeError(f"share listing page failed: HTTP {code}")
-                    break
+                        raise ShareError(f"HTTP {code}")
+                    status = (data or {}).get("share_status")
+                    raise ShareError(
+                        status
+                        if status and status != "OK"
+                        else self._extract_error(data, f"HTTP {code}")
+                    )
                 all_files.extend(data.get("files", []))
+                pass_token = data.get("pass_code_token") or pass_token
+                status = data.get("share_status")
+                if not all_files and status and status != "OK":
+                    raise ShareError(status)
                 next_token = data.get("next_page_token")
                 if not next_token:
                     break
-        pass_token = (data or {}).get("pass_code_token", "")
         if Config.USE_CACHE and all_files:
             CacheManager.set(
                 "share_info",
@@ -288,7 +346,90 @@ class PikPakAPI:
             )
         return all_files, pass_token
 
+    async def account_info(self) -> dict:
+        """Dung lượng cloud, VIP và lưu lượng tải tháng này. Mục nào không lấy được thì
+        là None; dung lượng là (đã dùng, tổng) tính bằng byte."""
+        (_, about, _), (_, quantity, _) = await asyncio.gather(
+            self.request("GET", "/drive/v1/about", retries=3),
+            self.request(
+                "GET",
+                "/vip/v1/quantity/list",
+                retries=3,
+                params={"type": "transfer", "limit": "200"},
+            ),
+        )
+        quota = (about or {}).get("quota") or {}
+        base = (quantity or {}).get("base") or {}
+        down = base.get("download") or {}
+        return {
+            "storage": (int(quota.get("usage") or 0), int(quota["limit"]))
+            if quota.get("limit")
+            else None,
+            "transfer": (int(down.get("assets") or 0), int(down["total_assets"]))
+            if down.get("total_assets")
+            else None,
+            "vip": base["vip_status"] == "ok" if base.get("vip_status") else None,
+            "expire": (base.get("expire_time") or "")[:10],
+        }
+
+    async def add_offline_task(self, url: str) -> dict:
+        """Nhờ PikPak tải magnet/URL về cloud. Trả về {"id": task, "file_id": file}."""
+        code, data, _ = await self.request(
+            "POST",
+            "/drive/v1/files",
+            json_data={
+                "kind": "drive#file",
+                "upload_type": "UPLOAD_TYPE_URL",
+                "url": {"url": url},
+                "folder_type": "DOWNLOAD",
+            },
+        )
+        task = (data or {}).get("task") or {}
+        file_id = task.get("file_id") or ((data or {}).get("file") or {}).get("id")
+        if code != 200 or not (task.get("id") or file_id):
+            raise ShareError(self._extract_error(data, f"HTTP {code}"))
+        return {"id": task.get("id"), "file_id": file_id}
+
+    async def get_task(self, task_id: str) -> dict:
+        code, data, _ = await self.request("GET", f"/drive/v1/tasks/{task_id}")
+        if 400 <= code < 500 and code != 429:
+            raise ShareError(self._extract_error(data, f"HTTP {code}"))
+        return data if code == 200 and isinstance(data, dict) else {}
+
+    async def get_my_file(self, file_id: str) -> dict:
+        code, data, _ = await self.request(
+            "GET", f"/drive/v1/files/{file_id}", retries=3
+        )
+        if code != 200 or not isinstance(data, dict):
+            raise ShareError(self._extract_error(data, f"HTTP {code}"))
+        return data
+
+    async def list_my_files(self, parent_id=None) -> list:
+        """Nội dung một thư mục trên cloud của tài khoản (None = thư mục gốc)."""
+        files = []
+        params = {
+            "limit": "100",
+            "thumbnail_size": "SIZE_SMALL",
+            "filters": json.dumps(
+                {"trashed": {"eq": False}, "phase": {"eq": "PHASE_TYPE_COMPLETE"}}
+            ),
+        }
+        if parent_id:
+            params["parent_id"] = parent_id
+        while True:
+            code, data, _ = await self.request(
+                "GET", "/drive/v1/files", retries=3, params=params
+            )
+            if code != 200 or not isinstance(data, dict):
+                raise RuntimeError(self._extract_error(data, f"HTTP {code}"))
+            files.extend(data.get("files") or [])
+            if not data.get("next_page_token"):
+                return files
+            params["page_token"] = data["next_page_token"]
+
     async def get_folder_files(self, share_id, parent_id, pass_token):
+        if share_id is None:
+            return await self.list_my_files(parent_id)
         if Config.USE_CACHE:
             cached = CacheManager.get("folder_files", share_id, parent_id, pass_token)
             if cached:
@@ -304,10 +445,10 @@ class PikPakAPI:
             }
             if next_token:
                 params["page_token"] = next_token
-            code, data, _ = await HttpClient.request(
+            code, data, _ = await self.request(
                 "GET",
-                f"{self.BASE_URL}/drive/v1/share/detail",
-                headers=self.headers,
+                "/drive/v1/share/detail",
+                retries=3,
                 params=params,
             )
             if code != 200 or not isinstance(data, dict):
@@ -328,58 +469,67 @@ class PikPakAPI:
             )
         return all_files
 
-    async def get_download_url(self, share_id, file_id, pass_token):
+    async def _share_file_info(self, share_id, file_id, pass_token) -> dict:
         params = {
             "share_id": share_id,
             "file_id": file_id,
             "pass_code_token": pass_token,
         }
-        code, data, _ = await HttpClient.request(
+        code, data, _ = await self.request(
             "GET",
-            f"{self.BASE_URL}/drive/v1/share/file_info",
-            headers=self.headers,
+            "/drive/v1/share/file_info",
             params=params,
         )
-        if not data:
+        return (data or {}).get("file_info") or {}
+
+    async def get_converted_media(self, share_id, file_id, pass_token):
+        """Bản chuyển mã nét nhất mà PikPak cho tài khoản này tải thẳng từ link chia sẻ."""
+        info = await self._share_file_info(share_id, file_id, pass_token)
+        return max(
+            (
+                m
+                for m in info.get("medias") or []
+                if m.get("is_origin") is False and (m.get("link") or {}).get("url")
+            ),
+            key=lambda m: (m.get("video") or {}).get("height") or 0,
+            default=None,
+        )
+
+    async def get_download_url(self, share_id, file_id, pass_token, media_id=None):
+        info = await self._share_file_info(share_id, file_id, pass_token)
+        if media_id:
+            for m in info.get("medias") or []:
+                if m.get("media_id") == media_id:
+                    return (m.get("link") or {}).get("url")
             return None
-        info = data.get("file_info", {})
         if info.get("download_url"):
             return info["download_url"]
         if info.get("web_content_link"):
             return info["web_content_link"]
-        for m in info.get("medias", []):
-            url = m.get("link", {}).get("url")
-            if url:
+        return self._origin_media_url(info)
+
+    @staticmethod
+    def _origin_media_url(info: dict):
+        # Các bản khác là video đã chuyển mã: sai dung lượng, tải về sẽ hỏng file
+        for m in info.get("medias") or []:
+            url = (m.get("link") or {}).get("url")
+            if url and m.get("is_origin", True):
                 return url
         return None
 
     async def get_root_folder_id(self) -> str:
         if self._root_id:
             return self._root_id
-        code, data, _ = await HttpClient.request(
-            "GET",
-            f"{self.BASE_URL}/drive/v1/files",
-            headers=self.headers,
-            params={"parent_id": "root", "limit": "1", "with_audit": "false"},
-        )
+        code, data, _ = await self.request("GET", "/drive/v1/about")
         if data:
-            files = data.get("files", [])
-            if files and files[0].get("parent_id"):
-                self._root_id = files[0]["parent_id"]
-                return self._root_id
-        code2, data2, _ = await HttpClient.request(
-            "GET", f"{self.BASE_URL}/drive/v1/about", headers=self.headers
-        )
-        if data2:
-            root_id = data2.get("quota", {}).get("root_id") or data2.get(
+            root_id = data.get("quota", {}).get("root_id") or data.get(
                 "drive", {}
             ).get("root_id")
             if root_id:
                 self._root_id = root_id
                 return root_id
-        # Cả hai cách tra đều không ra ID nhưng restore vào "root" vẫn chạy:
-        # lưu lại để không tốn 2 request vô ích cho mỗi file
-        if code2 == 200:
+        # Không tra ra ID nhưng restore vào "root" vẫn chạy: lưu lại để không hỏi lại mỗi file
+        if code == 200:
             self._root_id = "root"
         return "root"
 
@@ -394,7 +544,11 @@ class PikPakAPI:
         ]
         return " | ".join(parts) if parts else fallback
 
-    async def restore_and_poll(self, share_id, file_id, pass_token):
+    async def start_restore(self, share_id, file_id, pass_token):
+        """Yêu cầu lưu file share vào cloud. Trả về (mã chờ, None) hoặc (None, lỗi).
+
+        Mã chờ được ghi sổ ngay, nên thôi chờ lúc nào (nhấn Q, tắt tool) thì lần mở tool
+        sau GC vẫn tra ra được file để dọn."""
         root_id = await self.get_root_folder_id()
         payload = {
             "share_id": share_id,
@@ -403,10 +557,9 @@ class PikPakAPI:
             "to_parent_id": root_id,
             "params": {"trace_file_ids": file_id},
         }
-        code, data, _ = await HttpClient.request(
+        code, data, _ = await self.request(
             "POST",
-            f"{self.BASE_URL}/drive/v1/share/restore",
-            headers=self.headers,
+            "/drive/v1/share/restore",
             json_data=payload,
         )
         if code != 200 or not data:
@@ -414,51 +567,66 @@ class PikPakAPI:
         task_id = data.get("restore_task_id") or data.get("task_id")
         if not task_id:
             return None, "no_task_id"
-        for attempt in range(60):
-            await asyncio.sleep(2)
-            code, tdata, _ = await HttpClient.request(
-                "GET", f"{self.BASE_URL}/drive/v1/tasks/{task_id}", headers=self.headers
-            )
-            if code != 200 or not tdata:
-                continue
-            phase = tdata.get("phase", "")
-            if phase == "PHASE_TYPE_ERROR":
-                return None, self._extract_error(tdata, "task_error")
-            if phase == "PHASE_TYPE_COMPLETE":
-                new_id = self._parse_new_file_id(tdata, file_id)
-                if new_id:
-                    self.track_temp_file(new_id)
-                    return new_id, None
-                return None, "parse_failed"
-        return None, "timeout"
+        pending = f"{cloud_ledger.PENDING}{task_id}:{file_id}"
+        self.restoring.add(pending)
+        self.track_temp_file(pending)
+        return pending, None
+
+    async def finish_restore(self, pending):
+        """Chờ start_restore xong. Trả về (file_id, None) hoặc (None, lỗi)."""
+        try:
+            for _ in range(60):
+                await asyncio.sleep(2)
+                file_id, error = await self.resolve_restore(pending)
+                if file_id or error not in (None, "task_not_found"):
+                    return file_id, error
+            return None, "timeout"
+        finally:
+            self.restoring.discard(pending)
+
+    async def resolve_restore(self, pending):
+        """Đổi mã chờ thành file_id trong sổ nếu đã xong. (None, None) là chưa xong."""
+        task_id, source_id = pending.removeprefix(cloud_ledger.PENDING).split(":", 1)
+        code, tdata, _ = await self.request("GET", f"/drive/v1/tasks/{task_id}")
+        if code == 404:
+            return None, "task_not_found"
+        if code != 200 or not tdata:
+            return None, None
+        phase = tdata.get("phase", "")
+        if phase not in ("PHASE_TYPE_ERROR", "PHASE_TYPE_COMPLETE"):
+            return None, None
+        new_id = error = None
+        if phase == "PHASE_TYPE_ERROR":
+            error = self._extract_error(tdata, "task_error")
+        else:
+            new_id = self._parse_new_file_id(tdata, source_id)
+            if new_id:
+                self.track_temp_file(new_id)
+            else:
+                error = "parse_failed"
+        cloud_ledger.remove(self.account_key, pending)
+        return new_id, error
 
     def _parse_new_file_id(self, task_data: dict, original_file_id: str):
-        params_obj = task_data.get("params", {})
-        trace = params_obj.get("trace_file_ids")
-        if trace:
+        def load(value):
             try:
-                trace_map = json.loads(trace) if isinstance(trace, str) else trace
-                if isinstance(trace_map, dict):
-                    new_id = trace_map.get(original_file_id)
-                    if new_id:
-                        return new_id
-            except Exception:
-                pass
-        file_ids = params_obj.get("file_ids")
-        if file_ids:
-            try:
-                ids = json.loads(file_ids) if isinstance(file_ids, str) else file_ids
-                if isinstance(ids, list) and ids:
-                    return ids[0]
-            except Exception:
-                pass
-        direct = params_obj.get("file_id")
-        if direct:
-            return direct
+                return json.loads(value) if isinstance(value, str) else value
+            except ValueError:
+                return None
+
+        params = task_data.get("params") or {}
+        trace = load(params.get("trace_file_ids"))
+        file_ids = load(params.get("file_ids"))
         created = task_data.get("created_file_ids")
-        if created and isinstance(created, list) and created:
-            return created[0]
-        return None
+        candidates = [
+            trace.get(original_file_id) if isinstance(trace, dict) else None,
+            *(file_ids if isinstance(file_ids, list) else []),
+            params.get("file_id"),
+            *(created if isinstance(created, list) else []),
+        ]
+        # ID trả về sẽ bị tool xóa sau khi tải: không bao giờ được là file gốc (link có
+        # thể do chính người dùng chia sẻ)
+        return next((i for i in candidates if i and i != original_file_id), None)
 
     def _match_file(self, f: dict, filename: str, expected_size) -> bool:
         if f.get("name") != filename or f.get("trashed", False):
@@ -478,10 +646,9 @@ class PikPakAPI:
                 await asyncio.sleep(2)
             # PikPak không cho lọc theo "name" (trả file_invalid_file_filters),
             # nên lấy các file mới sửa gần nhất rồi so tên tại chỗ
-            code2, data2, _ = await HttpClient.request(
+            code2, data2, _ = await self.request(
                 "GET",
-                f"{self.BASE_URL}/drive/v1/files",
-                headers=self.headers,
+                "/drive/v1/files",
                 params={
                     "thumbnail_size": "SIZE_MEDIUM",
                     "limit": 50,
@@ -500,10 +667,9 @@ class PikPakAPI:
         for attempt in range(attempts):
             if attempt:
                 await asyncio.sleep(delay)
-            code, data, _ = await HttpClient.request(
+            code, data, _ = await self.request(
                 "GET",
-                f"{self.BASE_URL}/drive/v1/files/{file_id}",
-                headers=self.headers,
+                f"/drive/v1/files/{file_id}",
                 params={"usage": "FETCH"},
             )
             if data:
@@ -511,14 +677,10 @@ class PikPakAPI:
                     data.get("links", {}).get("application/octet-stream", {}).get("url")
                     or data.get("web_content_link")
                     or data.get("download_url")
+                    or self._origin_media_url(data)
                 )
                 if url:
                     return url
-                medias = data.get("medias", [])
-                if medias:
-                    url = medias[0].get("link", {}).get("url")
-                    if url:
-                        return url
             if code in (401, 403):
                 # Token hỏng: thử lại với cùng token chỉ tốn thời gian
                 break
@@ -535,6 +697,14 @@ class PikPakAPI:
     def is_temp_file(self, file_id: str) -> bool:
         return cloud_ledger.contains(self.account_key, file_id)
 
+    async def trash_files(self, file_ids):
+        """Chuyển file/thư mục của người dùng vào thùng rác PikPak (khôi phục được)."""
+        code, data, _ = await self.request(
+            "POST", "/drive/v1/files:batchTrash", json_data={"ids": file_ids}
+        )
+        if code != 200:
+            raise RuntimeError(self._extract_error(data, f"HTTP {code}"))
+
     async def delete_file(self, file_id: str):
         return await self.delete_files([file_id])
 
@@ -542,10 +712,9 @@ class PikPakAPI:
         file_ids = [i for i in file_ids if i]
         if not file_ids:
             return True
-        code, _, _ = await HttpClient.request(
+        code, _, _ = await self.request(
             "POST",
-            f"{self.BASE_URL}/drive/v1/files:batchDelete",
-            headers=self.headers,
+            "/drive/v1/files:batchDelete",
             json_data={"ids": file_ids},
         )
         if code == 200:
@@ -559,6 +728,7 @@ class TreeBuilder:
         self.api = api
 
     async def build_tree(self, files, parent, share_id, pass_token):
+        """share_id=None: cây thư mục trên cloud của chính tài khoản."""
         folders = []
         file_list = []
         for f in files:
@@ -591,6 +761,7 @@ class TreeBuilder:
                         "id": file_id,
                         "path": f"{parent}/{name}".strip("/"),
                         "size": size,
+                        "hash": f.get("hash") or "",
                     }
                 )
         return {"folders": folders, "files": file_list}

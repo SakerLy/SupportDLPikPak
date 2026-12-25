@@ -2,229 +2,155 @@
 
 # PikPak Downloader
 
-**Tải file và thư mục từ link chia sẻ PikPak bằng chính tài khoản của bạn — không cần cài app PikPak.**
+**Download files and folders from PikPak with your own account, without installing the PikPak app.**
 
-[![Release](https://img.shields.io/github/v/release/SakerLy/PikPakDownloader?label=phi%C3%AAn%20b%E1%BA%A3n&color=2ea44f)](https://github.com/SakerLy/PikPakDownloader/releases)
+[![Release](https://img.shields.io/github/v/release/SakerLy/PikPakDownloader?color=2ea44f)](https://github.com/SakerLy/PikPakDownloader/releases)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
-[![Platforms](https://img.shields.io/badge/n%E1%BB%81n%20t%E1%BA%A3ng-Windows%20%7C%20Android%20%7C%20iOS-555)](#cài-đặt-trên-windows)
-[![Tests](https://img.shields.io/badge/tests-35%20passed-success)](#dành-cho-người-phát-triển)
 [![License](https://img.shields.io/github/license/SakerLy/PikPakDownloader?color=blue)](LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/SakerLy/PikPakDownloader)](https://github.com/SakerLy/PikPakDownloader/commits/main)
-[![Stars](https://img.shields.io/github/stars/SakerLy/PikPakDownloader?style=social)](https://github.com/SakerLy/PikPakDownloader)
 
-[Cài đặt](#cài-đặt-trên-windows) · [Hướng dẫn](#hướng-dẫn-sử-dụng) · [Cấu hình](#cấu-hình-configjson) · [Lỗi thường gặp](#lỗi-thường-gặp) · [Changelog](CHANGELOG.md)
+**English** | [Tiếng Việt](README.vi.md)
+
+[Installation](#installation) · [Usage](#usage) · [Configuration](#configuration) · [Troubleshooting](#troubleshooting) · [Changelog](CHANGELOG.md)
 
 </div>
 
 ---
 
-## Hiệu năng thực tế
+## Features
 
-Đo từ log chạy thật của bản **v0.1.0** (Windows 11, 1 tài khoản PikPak, qua proxy socks5):
+| Feature | Details |
+|---|---|
+| Multiple links at once | Paste several share links, browse subfolders, pick files by number (`1-3,5`). Links with `?pwd=...` fill in their own password |
+| Magnets and URLs | Paste a magnet or direct URL: PikPak fetches it to your cloud first, then the tool downloads it |
+| My cloud | Browse the main account's PikPak cloud, download single files or whole folders, or move them to the trash |
+| Multi-connection downloads | Splits each file into segments (up to 32 connections for files over 2 GB) and adapts segment size to your speed |
+| Multiple accounts | Large files are downloaded from several accounts in parallel to add up their speed |
+| Premium Transfer | Videos, zip, rar and iso files are saved to your cloud temporarily, downloaded, then the temporary copy is removed |
+| Resume | If the network drops or the tool is closed, the next run continues where it stopped |
+| Integrity check | Checks the size of every segment, then compares the file's GCID with PikPak's and warns on a mismatch |
+| Account overview | Shows the plan, cloud storage and download traffic of each account |
+| Proxy | `http`, `https`, `socks4` and `socks5`, with authentication. Covers login, API calls and downloads |
+| Two languages | English and Vietnamese interface |
+| Self-update | Checks for a new version at startup and updates the source with one key. If an update fails halfway, the old version is restored |
 
-| Lượt tải | Số file | Dung lượng | Thời gian | Tốc độ trung bình | Lỗi |
+## Measured performance
+
+From real v0.1.0 logs (Windows 11, 1 PikPak account, through a socks5 proxy):
+
+| Batch | Files | Size | Time | Average speed | Errors |
 |---|:---:|:---:|:---:|:---:|:---:|
-| Link nhẹ (ảnh + video ngắn) | 31 | 0,5 GB | 64 giây | 8,2 MB/s | 0 |
-| Link nặng (ảnh + video lớn) | 107 | 5,3 GB | 9 phút 11 giây | **9,6 MB/s** | 0 |
+| Images and short videos | 31 | 0.5 GB | 64 s | 8.2 MB/s | 0 |
+| Images and large videos | 107 | 5.3 GB | 9 min 11 s | 9.6 MB/s | 0 |
 
-| Chỉ số | v0.0.9 | v0.1.0 |
-|---|:---:|:---:|
-| Thời gian tải 1 ảnh 1–3 MB qua proxy | 2,75 giây | **1,95 giây** (−29%) |
-| Đoạn dữ liệu thiếu bị coi là đã xong | có thể xảy ra | **được phát hiện và tải lại** |
-
-> PikPak giới hạn khoảng **11 MB/s cho mỗi tài khoản**. Mỗi tài khoản phụ thêm vào (menu `6`) cộng thêm khoảng chừng đó băng thông.
+In these measurements one account topped out at about 11 MB/s. Each extra account (menu `6`) adds roughly the same again.
 
 ---
 
-## Tính năng
+## Installation
 
-| | Tính năng | Chi tiết |
-|---|---|---|
-| 🔗 | **Nhiều link một lúc** | Dán nhiều link (cách nhau bằng dấu phẩy), duyệt cả thư mục con, chọn file theo số thứ tự (`1-3,5`) |
-| ⚡ | **Tải đa luồng** | Tự chia file thành nhiều đoạn (tới 32 kết nối với file > 2 GB), tự điều chỉnh kích thước đoạn theo tốc độ mạng |
-| 👥 | **Gộp nhiều tài khoản** | File lớn được tải song song từ nhiều tài khoản để cộng dồn tốc độ |
-| ☁️ | **Premium Transfer** | Video/zip/rar/iso được lưu tạm lên cloud của bạn rồi tải về, xong tự xóa; không bao giờ đụng tới file riêng của bạn |
-| ⏯️ | **Tải tiếp khi bị ngắt** | Lưu checkpoint từng đoạn; mất mạng hay tắt tool, lần sau tải tiếp từ chỗ dừng |
-| 🛡️ | **Kiểm tra toàn vẹn** | Mỗi đoạn phải đủ dung lượng mới được tính là xong; tự thử lại khi server lỗi `503` / `429` |
-| 🌐 | **Proxy** | `http` / `https` / `socks4` / `socks5` có đăng nhập, áp dụng cho cả đăng nhập, API và tải file; tự kiểm tra 3 bước |
-| 📊 | **Bảng tiến trình** | Tốc độ, ETA từng file và tổng; nhấn `Q` để hủy an toàn |
-| 🌏 | **Song ngữ** | Giao diện tiếng Việt và tiếng Anh |
-| 🔄 | **Tự cập nhật** | Kiểm tra bản mới khi khởi động, cập nhật mã nguồn chỉ với một phím |
+Requires **Python 3.11 or newer**. Dependencies are listed in [requirements.txt](requirements.txt).
 
----
+### Windows
 
-## Yêu cầu
-
-- **Python 3.11 trở lên**
-- Các thư viện trong [requirements.txt](requirements.txt): `aiohttp`, `aiohttp-socks`, `aiofiles`, `rich`
-  (lần chạy đầu tool sẽ tự cài nếu thiếu, nhưng nên cài trước theo hướng dẫn bên dưới)
-
----
-
-## Cài đặt trên Windows
-
-### Bước 1 — Cài Python
-
-1. Tải Python tại: https://www.python.org/downloads/
-2. Mở file cài đặt, **tích vào ô `Add python.exe to PATH`** ở màn hình đầu tiên, rồi bấm **Install Now**.
-3. Kiểm tra: mở **Command Prompt** (hoặc PowerShell) và gõ:
+1. Install Python from https://www.python.org/downloads/ and tick **Add python.exe to PATH** on the first screen.
+2. Get the source: download the [ZIP](https://github.com/SakerLy/PikPakDownloader/archive/refs/heads/main.zip) and extract it, or use Git:
    ```bat
-   python --version
+   git clone https://github.com/SakerLy/PikPakDownloader.git
+   cd PikPakDownloader
    ```
-   Nếu hiện `Python 3.11.x` trở lên là được.
+3. Open a terminal in that folder, install the dependencies and run:
+   ```bat
+   python -m pip install -r requirements.txt
+   python main.py
+   ```
 
-### Bước 2 — Tải mã nguồn
+Windows Terminal is recommended for correct colors and borders.
 
-**Cách 1 (đơn giản):** tải file ZIP tại
-https://github.com/SakerLy/PikPakDownloader/archive/refs/heads/main.zip
-rồi giải nén ra một thư mục, ví dụ `D:\PikPakTool`.
+### Android (Termux)
 
-**Cách 2 (dùng Git):**
-```bat
-git clone https://github.com/SakerLy/PikPakDownloader.git
-cd PikPakDownloader
-```
+1. Install Termux from [F-Droid](https://f-droid.org/packages/com.termux/) or [GitHub](https://github.com/termux/termux-app/releases). Avoid the Google Play build: it is outdated and package installs often fail.
+2. Install the required packages and grant storage access (tap **Allow** when Android asks):
+   ```bash
+   pkg update && pkg upgrade -y
+   pkg install -y python git build-essential
+   termux-setup-storage
+   ```
+3. Get the source and run:
+   ```bash
+   git clone https://github.com/SakerLy/PikPakDownloader.git
+   cd PikPakDownloader
+   pip install -r requirements.txt
+   python main.py
+   ```
 
-### Bước 3 — Cài thư viện
+Tips:
 
-Mở thư mục vừa giải nén, bấm vào thanh địa chỉ của File Explorer, gõ `cmd` rồi Enter để mở Command Prompt ngay tại thư mục đó. Sau đó chạy:
+- To see files in your gallery or file manager, set the download path to `/storage/emulated/0/Download/PikPak` in **Settings > Advanced**.
+- Before a long download, run `termux-wake-lock` and turn off battery optimization for Termux so Android does not stop the tool.
 
-```bat
-python -m pip install -r requirements.txt
-```
+### iOS / iPadOS (iSH)
 
-### Bước 4 — Chạy tool
-
-```bat
-python main.py
-```
-
-> 💡 Nên dùng **Windows Terminal** (có sẵn trên Windows 11) để giao diện hiển thị màu và khung viền đẹp nhất.
->
-> 💡 Nếu trang [Releases](https://github.com/SakerLy/PikPakDownloader/releases) có bản `.exe`, bạn có thể tải về chạy trực tiếp mà không cần cài Python.
-
----
-
-## Cài đặt trên Android (Termux)
-
-### Bước 1 — Cài Termux
-
-Tải Termux từ **F-Droid** (https://f-droid.org/packages/com.termux/) hoặc **GitHub** (https://github.com/termux/termux-app/releases).
-
-> ⚠️ Không dùng bản Termux trên Google Play — bản đó đã cũ và hay lỗi khi cài gói.
-
-### Bước 2 — Cài Python và công cụ cần thiết
-
-Mở Termux và chạy lần lượt:
-
-```bash
-pkg update && pkg upgrade -y
-pkg install -y python git build-essential
-```
-
-### Bước 3 — Cấp quyền truy cập bộ nhớ
-
-```bash
-termux-setup-storage
-```
-
-Bấm **Cho phép** khi Android hỏi. Sau bước này, bộ nhớ máy nằm ở `~/storage/shared` (tương ứng `/storage/emulated/0`).
-
-### Bước 4 — Tải mã nguồn và cài thư viện
-
-```bash
-git clone https://github.com/SakerLy/PikPakDownloader.git
-cd PikPakDownloader
-pip install -r requirements.txt
-```
-
-### Bước 5 — Chạy tool
-
-```bash
-python main.py
-```
-
-### Mẹo cho Android
-
-- **Lưu file ra bộ nhớ máy** để xem được trong app Thư viện / Quản lý file: vào menu **Settings → Advanced** và đặt thư mục tải là
-  ```
-  /storage/emulated/0/Download/PikPak
-  ```
-- **Tránh bị Android tắt khi tải lâu:** chạy `termux-wake-lock` trước khi tải (hoặc kéo thanh thông báo của Termux và bấm *Acquire wakelock*), đồng thời tắt tối ưu pin cho Termux.
-- Lần sau mở lại tool:
-  ```bash
-  cd ~/PikPakDownloader && python main.py
-  ```
-
----
-
-## Cài đặt trên iOS / iPadOS (iSH)
-
-iOS không cho chạy Python trực tiếp, nên ta dùng **iSH** — một môi trường Linux (Alpine) chạy trong app.
-
-> ⚠️ iSH giả lập CPU nên chạy chậm hơn nhiều so với máy tính hay Android. Tốc độ tải trên iPhone/iPad sẽ thấp hơn — phù hợp cho file nhỏ hoặc khi không có máy tính.
-
-### Bước 1 — Cài iSH
-
-Tải **iSH Shell** miễn phí trên App Store: https://apps.apple.com/app/ish-shell/id1436902243
-
-### Bước 2 — Cài Python và thư viện
-
-Mở iSH và chạy:
+iOS cannot run Python directly, so you need [iSH Shell](https://apps.apple.com/app/ish-shell/id1436902243), a Linux environment. iSH emulates the CPU and is much slower than a PC or Android device, so it suits small files.
 
 ```sh
 apk update
 apk add python3 py3-pip git py3-aiohttp py3-aiofiles py3-rich
 pip install --break-system-packages aiohttp-socks
-```
-
-### Bước 3 — Tải mã nguồn và chạy
-
-```sh
 git clone https://github.com/SakerLy/PikPakDownloader.git
 cd PikPakDownloader
 python3 main.py
 ```
 
-### Mẹo cho iOS
+Tips:
 
-- **Để file tải về hiện trong app Tệp (Files):** chạy lệnh sau, rồi chọn một thư mục trong app Tệp (ví dụ *On My iPhone → Downloads*):
+- To make files appear in the Files app, run the commands below, pick a folder, then set the tool's download path to `/mnt/ios`:
   ```sh
   mkdir -p /mnt/ios
   mount -t ios . /mnt/ios
   ```
-  Sau đó vào **Settings → Advanced** trong tool và đặt thư mục tải là `/mnt/ios`.
-- iOS có thể tạm dừng iSH khi bạn thoát ra màn hình chính. Giữ iSH mở trong lúc tải (có thể bật *Guided Access* hoặc tắt khóa màn hình tự động).
-- Lần sau mở lại tool:
-  ```sh
-  cd ~/PikPakDownloader && python3 main.py
-  ```
+- Keep iSH open while downloading: iOS may suspend apps in the background.
 
 ---
 
-## Hướng dẫn sử dụng
+## Usage
 
-Khi chạy, tool hiện menu chính:
-
-| Phím | Chức năng |
+| Key | Action |
 |------|-----------|
-| `1` | Đăng nhập tài khoản PikPak (email / số điện thoại / username + mật khẩu) |
-| `2` | Tải từ link — dán một hoặc nhiều link, cách nhau bằng dấu phẩy |
-| `3` | Cài đặt: proxy, số luồng, thư mục tải, timeout, ngôn ngữ, Premium Transfer Mode |
-| `4` | Quản lý cache |
-| `5` | Xem cấu hình hiện tại |
-| `6` | Quản lý tài khoản phụ (thêm tài khoản để tăng tốc độ tải) |
-| `0` | Thoát |
+| `1` | Log in to PikPak (email, phone number or username) |
+| `2` | Download from a PikPak share link, magnet or URL |
+| `3` | Settings: proxy, threads, download path, timeout, language, Premium Transfer |
+| `4` | Cache manager |
+| `5` | View the current configuration |
+| `6` | Extra accounts; test accounts and see plan, storage and traffic |
+| `7` | Browse, download and delete files on your own PikPak cloud |
+| `0` | Exit |
 
-**Lần đầu sử dụng:**
+**First run:** choose `3` to change the language if you like, `1` to log in, then `2` and paste a link.
 
-1. Chọn `3` → đổi ngôn ngữ sang tiếng Việt nếu muốn.
-2. Chọn `1` để đăng nhập.
-3. Chọn `2`, dán link PikPak và chọn file muốn tải.
+Files go to the `downloads` folder next to `main.py` by default. Characters Windows does not allow in file names (`: ? * " < > |`) become `_`.
 
-File tải về mặc định nằm trong thư mục `downloads` cạnh `main.py`. Tên file có ký tự Windows không cho phép (`: ? * " < > |`) sẽ được tự đổi thành `_`.
+### While downloading
 
-**Dùng proxy:** vào `3` → `1`, chọn **[3] Dán chuỗi proxy** và dán theo một trong các dạng:
+- Press `Q` to cancel.
+- Files that are cancelled or fail because of the network keep what was already downloaded. Download the same link again to continue from there. Files that can only use one connection (under 1 MB, or a server or device that does not support several) start over.
+- Partial data sits next to the file as `.<name>.tmp` and `.<name>.tmp.ckpt`, and takes as much disk space as the full file. Delete both if you no longer want to continue. If the disk fills up, the tool removes the partial data of the file that ran out of space.
+
+### Magnets and URLs
+
+Paste a magnet or URL in menu `2`. The tool shows PikPak's progress; press `Q` to stop waiting (PikPak keeps going, and you can get the file later from menu `7`). These files stay in your cloud and count toward your storage. The tool does not delete them.
+
+### Videos that do not fit on your cloud
+
+Videos from share links are saved to your cloud before downloading, because PikPak only gives the full original file that way. If a video does not fit, the tool offers a copy converted by PikPak instead, usually 720P. It needs no cloud space, but the quality is lower than the original. The file is saved as `<name> (720P).ts` and plays in VLC or mpv.
+
+### My cloud
+
+In menu `7`, type a folder's ID to open it, `d` followed by IDs (`d1-3,5`) to download files or whole folders, `x` followed by IDs (`x1-3,5`) to move them to the PikPak trash, and `0` to go back. The tool lists what you picked and asks before deleting; trashed items can be restored in the PikPak app.
+
+### Proxy
+
+Go to `3` > `1` > **Paste proxy string** and use one of these formats:
 
 ```
 socks5://user:pass@host:port
@@ -233,104 +159,72 @@ user:pass@host:port
 host:port:user:pass
 ```
 
-Tool sẽ lưu và tự kiểm tra 3 bước **HTTP → HTTPS → PikPak**. Proxy áp dụng cho cả đăng nhập, gọi API PikPak và tải file (riêng kiểm tra bản cập nhật GitHub thì không); nên dùng `socks5` vì ổn định nhất.
+The tool saves it and tests HTTP, HTTPS and PikPak in turn. `socks5` is the most reliable. The GitHub update check does not use the proxy.
 
-**Các file tool tự tạo:**
+### Files the tool creates
 
-- `config.json` — lưu cài đặt và **token đăng nhập**. Không chia sẻ file này cho người khác.
-- `logs/` — nhật ký chạy: mỗi lần mở tool là một file riêng theo ngày giờ, ví dụ `pikpak_tool_2026-09-24_14-05-33.log` (giữ 30 lần chạy gần nhất). Khi báo lỗi, gửi kèm file của lần chạy bị lỗi.
-- `.cache/` — bộ nhớ đệm, có thể xóa bằng menu `4`.
-- `cloud_temp.json` — danh sách file tạm tool đã lưu lên cloud. Tool chỉ tự xóa những file có trong danh sách này, **không bao giờ đụng tới file riêng của bạn** trên PikPak.
+| File | Contents |
+|---|---|
+| `config.json` | Settings and your **login token**. Do not share this file |
+| `logs/` | One log per run, the last 30 are kept. Attach the log of the failing run when reporting a bug |
+| `.cache/` | File lists of links, can be cleared from menu `4` |
+| `cloud_temp.json` | Temporary files the tool saved to your cloud. It only ever auto-deletes files on this list |
 
 ---
 
-## Cấu hình config.json
+## Configuration
 
-Hầu hết cài đặt đều chỉnh được trong menu `3`. Nếu muốn sửa tay, **tắt tool trước**, mở `config.json` (cạnh `main.py`) bằng Notepad hoặc VS Code, sửa rồi lưu lại.
+Most settings are in menu `3`. To edit by hand, **close the tool first**, then edit `config.json`.
 
-| Khóa | Mặc định | Ý nghĩa |
+| Key | Default | Meaning |
 |------|----------|---------|
-| `language` | `"en"` | Ngôn ngữ giao diện: `"en"` hoặc `"vi"` |
-| `download_path` | `"downloads"` | Thư mục lưu file. Đường dẫn tương đối tính từ thư mục tool; trên Windows dùng `/` thay cho `\`, ví dụ `"D:/Phim"` (hoặc viết đôi `"D:\\Phim"`) |
-| `max_workers` | `3` | Số file tải cùng lúc (1–32) |
-| `concurrent_threads` | `8` | Số luồng tối thiểu cho mỗi file (1–64); file lớn tự dùng nhiều hơn |
-| `timeout` | `30` | Thời gian chờ mỗi request API, tính bằng giây (5–600) |
-| `use_cache` | `true` | Lưu tạm danh sách file của link để lần sau mở nhanh hơn |
-| `force_premium_mode` | `false` | `true`: lưu mọi file lên cloud trước khi tải (mặc định chỉ video/zip/rar/iso) |
-| `use_proxy` | `false` | Bật / tắt proxy |
-| `proxy_type` | `"http"` | `"http"`, `"https"`, `"socks4"` hoặc `"socks5"` |
-| `proxy_host`, `proxy_port` | `""` | Địa chỉ và cổng proxy |
-| `proxy_username`, `proxy_password` | `""` | Tài khoản proxy (để trống nếu không cần) |
-| `log_level` | `"INFO"` | Mức chi tiết của log, xem bảng dưới |
+| `language` | `"en"` | Interface language: `"en"` or `"vi"` |
+| `download_path` | `"downloads"` | Where files are saved. On Windows use `/`, for example `"D:/Movies"` |
+| `max_workers` | `3` | Files downloaded at the same time (1-32) |
+| `concurrent_threads` | `8` | Minimum connections per file (1-64); large files use more automatically |
+| `timeout` | `30` | Timeout per API request in seconds (5-600) |
+| `use_cache` | `true` | Remember a link's file list so it opens faster next time |
+| `force_premium_mode` | `false` | `true`: save every file to your cloud before downloading, not only videos and archives |
+| `use_proxy` | `false` | Turn the proxy on or off |
+| `proxy_type` | `"http"` | `"http"`, `"https"`, `"socks4"` or `"socks5"` |
+| `proxy_host`, `proxy_port` | `""` | Proxy address and port |
+| `proxy_username`, `proxy_password` | `""` | Proxy login, leave empty if not needed |
+| `log_level` | `"INFO"` | `DEBUG`, `INFO`, `WARNING` or `ERROR`. Use `DEBUG` when you need a log for a bug report |
 
-> ⚠️ Không sửa tay các khóa `refresh_token`, `device_id`, `main_user_id`, `extra_accounts`: đây là dữ liệu đăng nhập do tool tự quản lý. Giá trị sai kiểu (vd. chữ thay vì số) sẽ được tự đưa về mặc định; nếu file bị hỏng hẳn, tool giữ nguyên file và tạo bản sao `config.json.bak`.
-
-### Mức log (`log_level`)
-
-Mỗi mức ghi chính nó **và mọi mức nặng hơn** (INFO ghi cả WARNING và ERROR). Có thể đổi trong menu `3` → `3` (Nâng cao), có hiệu lực ngay không cần mở lại tool.
-
-| Mức | Ghi những gì | Khi nào dùng |
-|-----|--------------|--------------|
-| `DEBUG` | Mọi request HTTP, từng đoạn tải, từng lần thử lại, traceback đầy đủ | Khi gặp lỗi và cần gửi log cho tác giả. File log rất lớn, tải xong nhớ đổi lại `INFO` |
-| `INFO` | Các mốc chính: đăng nhập, số tài khoản, bắt đầu / xong / bỏ qua từng file, dọn cloud, kết quả kiểm tra proxy | **Mặc định**, dùng hằng ngày |
-| `WARNING` | Sự cố tool tự xử lý được: mất mạng tạm thời, thử lại, account đầy phải đổi account, chuyển sang tải 1 luồng | Chỉ muốn thấy bất thường |
-| `ERROR` | Chỉ lỗi làm hỏng việc: file tải thất bại, ổ cứng đầy, token hết hạn, lỗi không mong muốn | Log gọn nhất |
-
-Ví dụ:
-
-```json
-"log_level": "DEBUG",
-```
+Do not edit `refresh_token`, `device_id`, `main_user_id` or `extra_accounts` by hand: they are login data managed by the tool. If the file is corrupted, the tool saves a copy as `config.json.bak`.
 
 ---
 
-## Cập nhật phiên bản mới
+## Updating
 
-Tool tự kiểm tra bản mới khi khởi động. Để cập nhật thủ công:
+The tool checks for a new version at startup. To update manually, run `git pull`, or extract the new ZIP over the old folder and keep your `config.json`.
 
-- **Dùng Git** (Windows / Termux / iSH): trong thư mục tool, chạy `git pull`.
-- **Dùng ZIP:** tải ZIP mới, giải nén đè lên thư mục cũ. Giữ lại file `config.json` để không phải đăng nhập lại.
+## Troubleshooting
 
----
-
-## Lỗi thường gặp
-
-| Lỗi | Cách xử lý |
+| Problem | Solution |
 |-----|-----------|
-| `'python' is not recognized...` (Windows) | Cài lại Python và nhớ tích **Add python.exe to PATH**, hoặc dùng lệnh `py main.py`. |
-| `Could not import modules` | Hãy chạy `main.py` từ đúng thư mục gốc của tool (thư mục chứa `main.py`). |
-| Cài `aiohttp` bị lỗi trên Termux | Chạy `pkg install build-essential` rồi cài lại. |
-| `No module named 'aiohttp_socks'` | Chạy `pip install aiohttp-socks` (hoặc `pip install -r requirements.txt`). |
-| Proxy HTTP không tải được | Đổi loại proxy sang `socks5` trong **Settings → Proxy**, rồi chọn **Kiểm tra proxy**. |
-| `config.json` bị hỏng | Tool giữ bản sao ở `config.json.bak` và không ghi đè file hỏng; sửa hoặc xóa file rồi đăng nhập lại. |
-| Báo ổ cứng đầy | Giải phóng dung lượng hoặc đổi thư mục tải sang ổ khác. |
-| Giao diện bị vỡ khung / lỗi font | Dùng Windows Terminal (Windows) hoặc thu nhỏ cỡ chữ / xoay ngang màn hình (điện thoại). |
+| `'python' is not recognized...` | Reinstall Python with **Add python.exe to PATH** ticked, or use `py main.py` |
+| `Could not import modules` | Run `main.py` from the folder that contains it |
+| `aiohttp` fails to install on Termux | Run `pkg install build-essential` and try again |
+| `No module named 'aiohttp_socks'` | Run `pip install -r requirements.txt` |
+| HTTP proxy does not download | Switch to `socks5` in the proxy settings and run the proxy test |
+| Checksum mismatch warning | The file may have been corrupted in transit. Delete it and download it again |
+| Disk full | Free some space or move the download path to another drive |
+| `Cloud Full` | The file is larger than the free space on your cloud. Delete files in menu `7` (empty the trash in the PikPak app if that is not enough), or accept the converted copy |
+| `captcha_invalid` | The tool requests a new captcha token by itself. If the error stays, sign in with the PikPak app once to verify, then try again |
+| Broken borders in the interface | Use Windows Terminal, or a smaller font size on phones |
 
----
-
-## Dành cho người phát triển
+## Development
 
 ```bash
 python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-Test không cần mạng hay tài khoản PikPak: phần tải đa luồng được kiểm tra với một server HTTP cục bộ.
+The tests need no network access or PikPak account.
 
----
+## Disclaimer
 
-## Miễn trừ trách nhiệm — Disclaimer
+This is not an official PikPak product. You are responsible for your own tokens, data and account. The tool does not replace PikPak Premium: speed, storage and traffic still depend on your plan. Use it in line with the law and PikPak's terms of service.
 
-Công cụ này không phải sản phẩm chính thức của PikPak.
-Token, dữ liệu và tài khoản người dùng do bạn tự chịu trách nhiệm.
-Công cụ không thay thế hoàn toàn gói Premium của PikPak. Một số tính năng như tốc độ cao, xử lý nhanh, dung lượng lưu trữ vẫn cần Premium.
-Hãy sử dụng đúng luật và đúng điều khoản dịch vụ.
-
-This tool is not an official PikPak product.
-All tokens, data, and account usage are your own responsibility.
-This tool does not fully replace PikPak Premium; features like speed boost, instant processing, and storage quota still require Premium.
-Use responsibly and comply with legal and service rules.
-
----
-
-Phát triển bởi **SakerLy** — xem giấy phép tại [LICENSE](LICENSE).
+Developed by **SakerLy**. License: [LICENSE](LICENSE).

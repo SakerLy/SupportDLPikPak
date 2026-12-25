@@ -1,3 +1,4 @@
+import asyncio
 import time
 import uuid
 from rich.markup import escape as rich_escape
@@ -5,6 +6,7 @@ from rich.table import Table
 from rich.prompt import Prompt
 from rich.align import Align
 from config.settings import Config, console, Language
+from core.download.downloader import Downloader
 from core.pikpak.account_pool import get_pool, reload_pool
 from ui.common import _run
 
@@ -19,6 +21,8 @@ class AccountsMixin:
         Config.DEVICE_ID = result["device_id"]
         Config.MAIN_USER_ID = result.get("user_id") or ""
         Config.save_config()
+        # Bỏ access token của tài khoản cũ còn hạn trong bộ nhớ
+        self.downloader = Downloader()
         _run(reload_pool())
         console.print(f"\n  [bold green]{Language.get('login_success')}[/]")
         time.sleep(2)
@@ -187,4 +191,32 @@ class AccountsMixin:
             f"\n  [bold green]{Language.get('acc_active', n=n, total=total)}[/]"
         )
         console.print(f"  [bold green]{Language.get('acc_speed', speed=n * 11)}[/]")
+        self._print_account_info()
         Prompt.ask(f"\n  [dim]{Language.get('press_enter')}[/]", default="", show_default=False)
+
+    def _print_account_info(self):
+        async def _all(apis):
+            return await asyncio.gather(*(a.account_info() for a in apis))
+
+        apis = get_pool().all_apis()
+        if not apis:
+            return
+        size = self.downloader.format_size
+
+        def _usage(pair):
+            if not pair:
+                return "[dim]?[/]"
+            used, limit = pair
+            color = "red" if used >= limit * 0.9 else "green"
+            return f"[{color}]{size(used)}[/] / {size(limit)}"
+
+        tbl = Table(box=None, padding=(0, 2))
+        for col in ("acc_col_name", "acc_col_vip", "acc_col_storage", "acc_col_transfer"):
+            tbl.add_column(Language.get(col))
+        for api, info in zip(apis, _run(_all(apis))):
+            vip = {True: f"[green]VIP[/] {info['expire']}", False: "Free", None: "?"}
+            tbl.add_row(
+                api.label, vip[info["vip"]], _usage(info["storage"]), _usage(info["transfer"])
+            )
+        console.print()
+        console.print(tbl)

@@ -1,7 +1,6 @@
 import asyncio
 from core.pikpak.account_pool import get_pool
 from core.pikpak.api import PikPakAPI
-from core.net.http_client import HttpClient
 from core.pikpak import cloud_ledger
 from config.settings import console, Language
 from core.logger import logger
@@ -42,10 +41,20 @@ class CloudGarbageCollector:
     async def clean_account(
         self, api: PikPakAPI, acc_name: str, exclude_ids=None
     ) -> int:
-        exclude_ids = exclude_ids or set()
+        # Giữ nguyên tập được truyền vào (kể cả đang rỗng): file khác có thể bắt đầu tải
+        # trong lúc hàm này chờ mạng
+        if exclude_ids is None:
+            exclude_ids = set()
         try:
+            for i in cloud_ledger.get(api.account_key):
+                if i.startswith(cloud_ledger.PENDING) and i not in api.restoring:
+                    _, error = await api.resolve_restore(i)
+                    if error == "task_not_found":
+                        cloud_ledger.remove(api.account_key, i)
             temp_ids = [
-                i for i in cloud_ledger.get(api.account_key) if i not in exclude_ids
+                i
+                for i in cloud_ledger.get(api.account_key)
+                if i not in exclude_ids and not i.startswith(cloud_ledger.PENDING)
             ]
             if not temp_ids:
                 return 0
@@ -60,29 +69,36 @@ class CloudGarbageCollector:
             ]
             semaphore = asyncio.Semaphore(self.max_concurrent)
 
+            async def _delete(ids) -> int:
+                for attempt in range(3):
+                    code, _, _ = await api.request(
+                        "POST",
+                        "/drive/v1/files:batchDelete",
+                        json_data={"ids": ids},
+                    )
+                    if code == 200:
+                        cloud_ledger.remove(api.account_key, ids)
+                        return len(ids)
+                    if code in (0, 429, 503):
+                        await asyncio.sleep(2 * (attempt + 1))
+                        continue
+                    if code in (400, 404):
+                        if len(ids) > 1:
+                            # Một ID hỏng làm cả lô bị từ chối: xóa từng file, không bỏ
+                            # cả lô khỏi sổ (các file còn lại sẽ nằm mãi trên cloud)
+                            return sum([await _delete([i]) for i in ids])
+                        # File đã bị xóa từ trước: bỏ khỏi sổ để khỏi thử mãi
+                        cloud_ledger.remove(api.account_key, ids)
+                    break
+                return 0
+
             async def _delete_batch(batch_ids):
                 async with semaphore:
-                    for attempt in range(3):
-                        code, resp, _ = await HttpClient.request(
-                            "POST",
-                            f"{api.BASE_URL}/drive/v1/files:batchDelete",
-                            headers=api.headers,
-                            json_data={"ids": batch_ids},
-                        )
-                        if code == 200:
-                            cloud_ledger.remove(api.account_key, batch_ids)
-                            return True
-                        if code in (429, 503):
-                            await asyncio.sleep(2 * (attempt + 1))
-                            continue
-                        if code in (400, 404):
-                            # File đã bị xóa từ trước: bỏ khỏi sổ để khỏi thử mãi
-                            cloud_ledger.remove(api.account_key, batch_ids)
-                        break
-                    return False
+                    return await _delete(batch_ids)
 
-            results = await asyncio.gather(*[_delete_batch(b) for b in batches])
-            success_count = sum(len(b) for r, b in zip(results, batches) if r)
+            success_count = sum(
+                await asyncio.gather(*[_delete_batch(b) for b in batches])
+            )
             if success_count > 0:
                 logger.info(
                     f"[{acc_name}] Đã xóa {success_count} file tạm."
