@@ -1,6 +1,6 @@
 # Changelog
 
-## Chưa phát hành
+## v0.1.2 - 2026-12-25
 
 ### Tính năng mới
 
