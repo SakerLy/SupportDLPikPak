@@ -223,6 +223,18 @@ python -m pytest
 
 The tests need no network access or PikPak account.
 
+## Credits
+
+PikPak has no public API documentation. These parts of the tool come from other projects. The OpenList values are copied as they are; the rest is rewritten in Python.
+
+| Project | What was taken | License |
+| --- | --- | --- |
+| [OpenListTeam/OpenList](https://github.com/OpenListTeam/OpenList) | Android app values (version 1.53.2, salts, SDK number) and the format of the User-Agent and device signature | AGPL-3.0 |
+| [rclone/rclone](https://github.com/rclone/rclone) | How the GCID checksum is calculated | MIT |
+| [Quan666/PikPakAPI](https://github.com/Quan666/PikPakAPI) | Requests for offline downloads (magnet, URL) and moving files to the trash | not stated |
+| [tonyflux/pkp](https://github.com/tonyflux/pkp) | Reading the plan and monthly traffic from the quota API | GPL-3.0 |
+| [An-Banyu/pickflow](https://github.com/An-Banyu/pickflow) | Checking whether a share link gives the whole file or only a preview | GPL-3.0 |
+
 ## Disclaimer
 
 This is not an official PikPak product. You are responsible for your own tokens, data and account. The tool does not replace PikPak Premium: speed, storage and traffic still depend on your plan. Use it in line with the law and PikPak's terms of service.

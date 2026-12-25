@@ -15,6 +15,7 @@ class PikPakLogin:
     CLIENT_ID = "YNxT9w7GMdWvEOKa"
     CLIENT_SECRET = "dbw2OtmVEeuUvIptb1Coyg"
     # CLIENT_VERSION và SALTS là một cặp: đổi riêng một cái thì PikPak báo "invalid captcha_sign"
+    # Nguồn: github.com/OpenListTeam/OpenList, drivers/pikpak/util.go
     CLIENT_VERSION = "1.53.2"
     PACKAGE_NAME = "com.pikcloud.pikpak"
     SDK_VERSION = "2.0.6.206003"

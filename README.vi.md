@@ -223,6 +223,18 @@ python -m pytest
 
 Test không cần mạng hay tài khoản PikPak.
 
+## Nguồn tham khảo
+
+PikPak không có tài liệu API công khai. Những phần dưới đây trong tool lấy từ các dự án khác. Thông số của OpenList được chép nguyên văn, các phần còn lại viết lại bằng Python.
+
+| Dự án | Phần đã lấy | Giấy phép |
+| --- | --- | --- |
+| [OpenListTeam/OpenList](https://github.com/OpenListTeam/OpenList) | Thông số app Android (phiên bản 1.53.2, salt, số SDK), định dạng User-Agent và chữ ký thiết bị | AGPL-3.0 |
+| [rclone/rclone](https://github.com/rclone/rclone) | Cách tính mã kiểm tra GCID | MIT |
+| [Quan666/PikPakAPI](https://github.com/Quan666/PikPakAPI) | Lệnh tải offline (magnet, URL) và chuyển file vào thùng rác | không ghi |
+| [tonyflux/pkp](https://github.com/tonyflux/pkp) | Cách đọc gói tài khoản và lưu lượng tháng từ API hạn mức | GPL-3.0 |
+| [An-Banyu/pickflow](https://github.com/An-Banyu/pickflow) | Cách kiểm tra link chia sẻ cho tải cả file hay chỉ xem trước | GPL-3.0 |
+
 ## Miễn trừ trách nhiệm
 
 Đây không phải sản phẩm chính thức của PikPak. Bạn tự chịu trách nhiệm về token, dữ liệu và tài khoản của mình. Công cụ không thay thế gói Premium: tốc độ, dung lượng và lưu lượng vẫn theo gói tài khoản của bạn. Hãy sử dụng đúng luật và đúng điều khoản dịch vụ.
